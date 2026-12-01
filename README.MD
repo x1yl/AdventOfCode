@@ -74,9 +74,9 @@ public class Day01Part1 {
 }
 ```
 
-`Day01.java` already delegates `part1` and `part2` to these classes, so no
-further wiring is necessary. A part that is not yet implemented must return an
-empty string; blank answers are never submitted.
+`Day01.java` already delegates `part1` and `part2` to those two classes, so
+there is nothing else to wire up. A part you have not solved yet should return
+an empty string; blank answers are never submitted.
 
 ### 3. Run the day
 
@@ -91,9 +91,8 @@ Part 1: 236505828
 Part 2:
 ```
 
-There is no separate build step. The launcher compiles the sources when they are
-newer than the compiled output, or when the output was produced by a newer JDK
-than the one used to execute it, as happens after an IDE build.
+There is no separate build step. The launcher recompiles whenever the sources
+have changed.
 
 ### Verify against the sample input
 
@@ -144,20 +143,40 @@ The `--part=2` and `--input=file` forms are also accepted.
 
 ## Behaviour
 
-- `day.json` records attempts, the correct answer and any bounds for each day,
-  so solved days are neither recomputed nor resubmitted.
+- `day.json` remembers what you have already tried, so solved days are not
+  recomputed or resubmitted.
 - Inputs are cached in `input` and reused. Delete the file to download a fresh
   copy.
 - No network request is made until one is required, so cached days run offline.
-- Days are discovered by convention: a public class `yearYYYY.DayDD.DayDD` with
-  a public no-argument constructor implementing `aoc.Day`. It may be created
-  manually instead of using `generate`.
-- Data is stored under `src/` by default; override with `-Daoc.root=<path>`.
+- Days are found by folder and class name, so a day written by hand has to
+  follow the same naming as a generated one. Creating it with `generate` avoids
+  the question entirely.
+- Puzzle data is stored under `src/` by default and can be pointed elsewhere
+  with `-Daoc.root`.
 
 ## Included examples
 
-Solutions for 2025 Days 1–5 are included as reference. `./aoc.ps1 run 2025`
-runs all of them.
+Solutions from two years are checked in, so there is always a finished day to
+compare against:
+
+- **2025, Days 1–5** — Secret Entrance, Gift Shop, Lobby, Printing Department,
+  Cafeteria
+- **2026, Day 1**
+
+Run all of them with `./aoc.ps1 run 2025`, or a single day with
+`./aoc.ps1 run 2025 3`.
+
+### Reading an example
+
+Every day is laid out the same way: one small file the framework picks up, and
+one file per part where the actual work happens. Open a solved day and follow
+the calls from the first file into the other two. That is the entire structure,
+and it is what `generate` produces for you.
+
+When a new puzzle looks familiar, finding the earlier day with a similar shape
+and starting from there is usually faster than starting from an empty file.
+2026 Day 1 also has the example input from the puzzle page saved beside it,
+which makes it a convenient one to try things on.
 
 ## License
 
