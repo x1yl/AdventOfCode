@@ -1,108 +1,102 @@
 package aoc;
 
-import java.nio.file.*;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-public class Generator {
+/** Creates the source files and input cache for a new day. */
+public final class Generator {
 
-    public void generate(int year, int day) throws Exception {
-        Path base = Path.of("src", "year" + year,
-                "Day" + String.format("%02d", day));
+    private final AocStorage storage;
+    private final AocService service;
 
-        Files.createDirectories(base);
+    public Generator(AocStorage storage, AocService service) {
+        this.storage = storage;
+        this.service = service;
+    }
 
-        Path p1 = base.resolve("Day" + String.format("%02d", day) + "Part1.java");
-        Path p2 = base.resolve("Day" + String.format("%02d", day) + "Part2.java");
-        Path runner = base.resolve("Day" + String.format("%02d", day) + ".java");
-        Path json = base.resolve("day.json");
-        Path input = base.resolve("input");
-
-        if (!Files.exists(p1))
-            Files.writeString(p1, templateP1(year, day));
-
-        if (!Files.exists(p2))
-            Files.writeString(p2, templateP2(year, day));
-
-        if (!Files.exists(runner))
-            Files.writeString(runner, templateRunner(year, day));
-
-        if (!Files.exists(json))
-            Files.writeString(json, templateJson());
-
-        if (!Files.exists(input) || Files.readString(input).isBlank()) {
-            String session = Files.readString(Path.of("src/AocSession")).trim();
-            AocService service = new AocService(session);
-            String in = service.getOrFetchInput(year, day);
-            Files.writeString(input, in);
+    public void generate(Puzzle puzzle) {
+        Path dir = storage.dayDir(puzzle);
+        try {
+            Files.createDirectories(dir);
+        } catch (IOException e) {
+            throw new AocException("Could not create " + dir + ": " + e.getMessage(), e);
         }
 
-        System.out.println("Created/updated files for year " + year + " day " + day);
+        String day = puzzle.dayFolder();
+        writeIfAbsent(dir.resolve(day + "Part1.java"), partTemplate(puzzle, 1));
+        writeIfAbsent(dir.resolve(day + "Part2.java"), partTemplate(puzzle, 2));
+        writeIfAbsent(dir.resolve(day + ".java"), dayTemplate(puzzle));
+
+        if (!storage.hasInput(puzzle)) {
+            try {
+                String input = service.input(puzzle);
+                Console.success("Downloaded input (" + input.length() + " characters).");
+            } catch (AocException e) {
+                Console.warn("Could not download input: " + firstLine(e.getMessage()));
+                Console.warn("Set " + storage.root().resolve("AocSession")
+                        + " or AOC_SESSION, then run: java aoc.Aoc run "
+                        + puzzle.year() + " " + puzzle.day());
+            }
+        }
+
+        Console.info("Ready: java aoc.Aoc run " + puzzle.year() + " " + puzzle.day());
     }
 
-    private String templateP1(int year, int day) {
-        return """
-                package year%1$d.Day%2$02d;
+    private static String firstLine(String text) {
+        if (text == null || text.isBlank()) {
+            return "unknown error";
+        }
+        int newline = text.indexOf('\n');
+        return (newline < 0 ? text : text.substring(0, newline)).trim();
+    }
 
-                public class Day%2$02dPart1 {
+    private static void writeIfAbsent(Path path, String content) {
+        if (Files.exists(path)) {
+            Console.dim("Exists: " + path);
+            return;
+        }
+        try {
+            Files.writeString(path, content, StandardCharsets.UTF_8);
+            Console.success("Created: " + path);
+        } catch (IOException e) {
+            throw new AocException("Could not write " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static String partTemplate(Puzzle puzzle, int part) {
+        return """
+                package %s;
+
+                public class %sPart%d {
                     public static String solve(String input) {
+                        // TODO: implement part %d
                         return "";
                     }
                 }
-                """.formatted(year, day);
+                """.formatted(puzzle.packageName(), puzzle.dayFolder(), part, part);
     }
 
-    private String templateP2(int year, int day) {
+    private static String dayTemplate(Puzzle puzzle) {
+        String packageName = puzzle.packageName();
+        String day = puzzle.dayFolder();
         return """
-                package year%1$d.Day%2$02d;
+                package %s;
 
-                public class Day%2$02dPart2 {
-                    public static String solve(String input) {
-                        return "";
+                import aoc.Day;
+
+                public class %s implements Day {
+                    @Override
+                    public String part1(String input) {
+                        return %sPart1.solve(input);
+                    }
+
+                    @Override
+                    public String part2(String input) {
+                        return %sPart2.solve(input);
                     }
                 }
-                """.formatted(year, day);
-    }
-
-    private String templateRunner(int year, int day) {
-        return """
-                package year%1$d.Day%2$02d;
-
-                import aoc.AocService;
-                
-                import java.nio.file.Files;
-                import java.nio.file.Path;
-
-                public class Day%2$02d {
-                    public static void main(String[] args) throws Exception {
-                        String session = Files.readString(Path.of("src/AocSession")).trim();
-
-                        AocService service = new AocService(session);
-
-                        int year = %1$d;
-                        int day  = %2$d;
-
-                        String input = service.getOrFetchInput(year, day);
-
-                        String p1 = Day%2$02dPart1.solve(input);
-                        System.out.println("Part 1 Answer: " + p1);
-                        service.submit(year, day, 1, p1);
-
-                        String p2 = Day%2$02dPart2.solve(input);
-                        System.out.println("Part 2 Answer: " + p2);
-                        service.submit(year, day, 2, p2);
-                    }
-                }
-                """.formatted(year, day);
-    }
-
-    private String templateJson() {
-        return """
-                {
-                  "attempts1": [],
-                  "attempts2": [],
-                  "correct1": null,
-                  "correct2": null,
-                  "lastSubmitEpochMs": 0
-                }
-                """;
+                """.formatted(packageName, day, day, day);
     }
 }

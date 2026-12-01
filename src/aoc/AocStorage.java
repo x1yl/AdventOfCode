@@ -1,130 +1,117 @@
 package aoc;
 
 import java.io.IOException;
-import java.nio.file.*;
-import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
-public class AocStorage {
+/**
+ * File layout for cached inputs and progress.
+ *
+ * <pre>
+ * src/year2025/Day01/input     cached puzzle input
+ * src/year2025/Day01/day.json  attempts and answers
+ * </pre>
+ *
+ * <p>The root defaults to {@code src} when it exists (run from the repo root)
+ * or the current directory otherwise (run from {@code src}). Override with
+ * {@code -Daoc.root=/some/path}.
+ */
+public final class AocStorage {
 
-    public static class DayData {
-        public List<String> attempts1 = new ArrayList<>();
-        public List<String> attempts2 = new ArrayList<>();
-        public String correct1 = null;
-        public String correct2 = null;
-        public long lastSubmitEpochMs = 0;
+    private final Path root;
+
+    public AocStorage() {
+        this(defaultRoot());
     }
 
-    private Path folder(int year, int day) throws IOException {
-        Path f = Path.of("src", "year" + year, "Day" + String.format("%02d", day));
-        if (!Files.exists(f)) Files.createDirectories(f);
-        return f;
+    public AocStorage(Path root) {
+        this.root = root;
     }
 
-    private Path jsonPath(int year, int day) throws IOException {
-        return folder(year, day).resolve("day.json");
+    public static Path defaultRoot() {
+        String configured = System.getProperty("aoc.root");
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured);
+        }
+        Path src = Path.of("src");
+        return Files.isDirectory(src) ? src : Path.of(".");
     }
 
-    private Path inputPath(int year, int day) throws IOException {
-        return folder(year, day).resolve("input");
+    public Path root() {
+        return root;
     }
 
-    public boolean hasInput(int year, int day) throws IOException {
-        return Files.exists(inputPath(year, day));
+    public Path dayDir(Puzzle puzzle) {
+        return root.resolve("year" + puzzle.year()).resolve(puzzle.dayFolder());
     }
 
-    public String loadInput(int year, int day) throws IOException {
-        return Files.readString(inputPath(year, day));
+    public Path inputPath(Puzzle puzzle) {
+        return dayDir(puzzle).resolve("input");
     }
 
-    public void saveInput(int year, int day, String text) throws IOException {
-        Files.writeString(inputPath(year, day), text);
+    public Path statePath(Puzzle puzzle) {
+        return dayDir(puzzle).resolve("day.json");
     }
 
-    public DayData loadDay(int year, int day) throws IOException {
-        Path p = jsonPath(year, day);
-        if (!Files.exists(p)) return new DayData();
-        return parse(Files.readString(p));
+    public boolean hasInput(Puzzle puzzle) {
+        return Files.isRegularFile(inputPath(puzzle));
     }
 
-    public void saveDay(int year, int day, DayData d) throws IOException {
-        Files.writeString(jsonPath(year, day), stringify(d));
-    }
-
-    private String stringify(DayData d) {
-        return """
-                {
-                  "attempts1": %s,
-                  "attempts2": %s,
-                  "correct1": %s,
-                  "correct2": %s,
-                  "lastSubmitEpochMs": %d
-                }
-                """.formatted(
-                jsonList(d.attempts1),
-                jsonList(d.attempts2),
-                jsonString(d.correct1),
-                jsonString(d.correct2),
-                d.lastSubmitEpochMs
-        );
-    }
-
-    private String jsonString(String s) {
-        if (s == null) return "null";
-        return "\"" + s.replace("\"", "\\\"") + "\"";
-    }
-
-    private String jsonList(List<String> list) {
-        StringJoiner j = new StringJoiner(", ", "[", "]");
-        for (String s : list) j.add(jsonString(s));
-        return j.toString();
-    }
-
-    private DayData parse(String json) {
-        DayData d = new DayData();
-        d.attempts1 = extractList(json, "attempts1");
-        d.attempts2 = extractList(json, "attempts2");
-        d.correct1 = extractString(json, "correct1");
-        d.correct2 = extractString(json, "correct2");
-        d.lastSubmitEpochMs = extractLong(json, "lastSubmitEpochMs");
-        return d;
-    }
-
-    private long extractLong(String json, String key) {
-        int idx = json.indexOf("\"" + key + "\"");
-        if (idx == -1) return 0;
-        int colon = json.indexOf(":", idx);
-        int end = json.indexOf("\n", colon);
+    public String readInput(Puzzle puzzle) {
         try {
-            return Long.parseLong(json.substring(colon + 1, end).trim().replace(",", ""));
-        } catch (Exception e) {
-            return 0;
+            String raw = Files.readString(inputPath(puzzle), StandardCharsets.UTF_8);
+            return raw.replace("\r\n", "\n").replace('\r', '\n');
+        } catch (IOException e) {
+            throw new AocException("Could not read " + inputPath(puzzle) + ": " + e.getMessage(), e);
         }
     }
 
-    private String extractString(String json, String key) {
-        int idx = json.indexOf("\"" + key + "\"");
-        if (idx == -1) return null;
-        int colon = json.indexOf(":", idx);
-        int start = json.indexOf("\"", colon + 1);
-        if (start == -1) return null;
-        int end = json.indexOf("\"", start + 1);
-        if (end == -1) return null;
-        return json.substring(start + 1, end);
+    public void writeInput(Puzzle puzzle, String input) {
+        try {
+            String normalized = input == null ? "" : input.replace("\r\n", "\n").replace('\r', '\n');
+            writeAtomically(inputPath(puzzle), normalized);
+        } catch (IOException e) {
+            throw new AocException("Could not write " + inputPath(puzzle) + ": " + e.getMessage(), e);
+        }
     }
 
-    private List<String> extractList(String json, String key) {
-        int idx = json.indexOf("\"" + key + "\"");
-        if (idx == -1) return new ArrayList<>();
-        int start = json.indexOf("[", idx);
-        int end = json.indexOf("]", start);
-        String slice = json.substring(start + 1, end).trim();
-        if (slice.isEmpty()) return new ArrayList<>();
-        List<String> out = new ArrayList<>();
-        for (String part : slice.split(",")) {
-            part = part.trim();
-            if (part.startsWith("\"") && part.endsWith("\""))
-                out.add(part.substring(1, part.length() - 1));
+    public DayState loadState(Puzzle puzzle) {
+        Path path = statePath(puzzle);
+        if (!Files.isRegularFile(path)) {
+            return new DayState();
         }
-        return out;
+        try {
+            return DayState.fromJson(Files.readString(path, StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            throw new AocException("Could not read " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    public void saveState(Puzzle puzzle, DayState state) {
+        try {
+            writeAtomically(statePath(puzzle), state.toJson());
+        } catch (IOException e) {
+            throw new AocException("Could not write " + statePath(puzzle) + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static void writeAtomically(Path target, String content) throws IOException {
+        Path directory = target.getParent();
+        Files.createDirectories(directory);
+        Path temporary = Files.createTempFile(directory, target.getFileName().toString(), ".tmp");
+        try {
+            Files.writeString(temporary, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(temporary, target,
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 }

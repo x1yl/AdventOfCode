@@ -2,7 +2,11 @@
 out/
 !**/src/main/**/out/
 !**/src/test/**/out/
+.idea/
 .kotlin
+
+### Compiled classes ###
+*.class
 
 ### Eclipse ###
 .apt_generated

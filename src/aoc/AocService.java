@@ -1,182 +1,99 @@
 package aoc;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+/**
+ * High-level access to inputs, state, and submissions.
+ *
+ * <p>Submission policy lives here so the runner stays small: never resubmit a
+ * solved part, never repeat an answer, respect the server cooldown, and skip
+ * answers that the known bounds already rule out.
+ */
+public final class AocService {
 
-public class AocService {
-
-    private final AocClient client;
+    private final AocConfig config;
     private final AocStorage storage;
-    private final AocAnswerTracker tracker;
+    private AocClient client;
 
-    private static final long FIVE_MINUTES_MS = 300_000;
-
-    public AocService(String session) throws Exception {
-        this.client = new AocClient(session);
-        this.storage = new AocStorage();
-        this.tracker = new AocAnswerTracker(storage);
+    public AocService(AocConfig config, AocStorage storage) {
+        this.config = config;
+        this.storage = storage;
     }
 
-    public String getOrFetchInput(int year, int day) throws Exception {
-        if (storage.hasInput(year, day)) return storage.loadInput(year, day);
-
-        String in = client.fetchInput(year, day);
-        storage.saveInput(year, day, in);
-        return in;
+    public AocStorage storage() {
+        return storage;
     }
 
-    public void submit(int year, int day, int part, String answer) throws Exception {
-        AocStorage.DayData d = storage.loadDay(year, day);
+    public boolean hasSession() {
+        return config.hasSession();
+    }
+
+    /** Throws a helpful error if no session cookie is configured. */
+    public void requireSession() {
+        config.requireSession();
+    }
+
+    public DayState state(Puzzle puzzle) {
+        return storage.loadState(puzzle);
+    }
+
+    /** Returns the cached input, downloading and caching it on first use. */
+    public String input(Puzzle puzzle) {
+        if (storage.hasInput(puzzle)) {
+            return storage.readInput(puzzle);
+        }
+        String fetched = client().fetchInput(puzzle);
+        storage.writeInput(puzzle, fetched);
+        return fetched;
+    }
+
+    public Submission submit(Puzzle puzzle, int level, String rawAnswer) {
+        String answer = rawAnswer == null ? "" : rawAnswer.trim();
+        if (answer.isEmpty()) {
+            return Submission.skipped(Submission.Status.SKIPPED_EMPTY, answer, "answer is empty");
+        }
+
+        DayState state = storage.loadState(puzzle);
+        if (state.solved(level)) {
+            return Submission.skipped(Submission.Status.SKIPPED_ALREADY_SOLVED, answer,
+                    "part " + level + " is already solved with " + state.part(level).correct());
+        }
+        if (state.attempted(level, answer)) {
+            return Submission.skipped(Submission.Status.SKIPPED_DUPLICATE, answer,
+                    "this answer was already submitted for part " + level);
+        }
 
         long now = System.currentTimeMillis();
-        long last = d.lastSubmitEpochMs;
-
-        // Rate limit check
-        if (last != 0 && now - last < FIVE_MINUTES_MS) {
-            long remain = FIVE_MINUTES_MS - (now - last);
-            long sec = remain / 1000;
-            System.out.println("Submission blocked: last submission was less than 5 minutes ago.");
-            System.out.println("You must wait " + sec + " more seconds.");
-            System.exit(0);
+        long remaining = state.cooldownRemainingMs(now);
+        if (remaining > 0) {
+            return Submission.skipped(Submission.Status.SKIPPED_COOLDOWN, answer,
+                    "wait " + Console.formatCooldown(remaining) + " before submitting again");
+        }
+        if (state.isDefinitelyWrong(level, answer)) {
+            return Submission.skipped(Submission.Status.SKIPPED_BOUNDS, answer,
+                    "answer is outside the known range " + state.boundsDescription(level));
         }
 
-        // ---- NEW: Prevent submission when outside bounds ----
-        if (isNum(answer)) {
-            int val = Integer.parseInt(answer);
-            AocAnswerTracker.Bounds b = tracker.bounds(year, day, part);
+        Submission submission = client().submit(puzzle, level, answer);
 
-            boolean bad = false;
-
-            if (b.min().isPresent() && val <= b.min().getAsInt()) {
-                System.out.println(ConsoleColors.YELLOW +
-                        "Warning: Answer <= known minimum (" + b.min().getAsInt() + ")" +
-                        ConsoleColors.RESET);
-                bad = true;
-            }
-
-            if (b.max().isPresent() && val >= b.max().getAsInt()) {
-                System.out.println(ConsoleColors.YELLOW +
-                        "Warning: Answer >= known maximum (" + b.max().getAsInt() + ")" +
-                        ConsoleColors.RESET);
-                bad = true;
-            }
-
-            // If the number is outside known bounds → CANCEL submission
-            if (bad) {
-                System.out.println(ConsoleColors.RED +
-                        "Submission cancelled: answer is outside known bounds." +
-                        ConsoleColors.RESET);
-                return;   // <-- stops execution here
-            }
+        if (submission.correct()) {
+            state.recordAttempt(level, answer);
+            state.markCorrect(level, answer);
+        } else if (submission.wrong()) {
+            state.recordAttempt(level, answer);
+            state.applyWrongDirection(level, submission.status(), answer);
+            state.startCooldown(now);
+        } else if (submission.status() == Submission.Status.COOLDOWN) {
+            // The server refused to evaluate the answer, so it is not an attempt.
+            state.startCooldown(now);
         }
-        // -----------------------------------------------------
 
-        // Track attempt & update timestamp
-        if (part == 1) d.attempts1.add(answer);
-        else d.attempts2.add(answer);
-
-        d.lastSubmitEpochMs = now;
-        storage.saveDay(year, day, d);
-
-        // Submit to AoC
-        var resp = client.submit(year, day, part, answer);
-        String text = extractAoCMessage(resp.body());
-        System.out.println("Submission response:");
-        System.out.println(text);
-
-        // Save the correct answer if success
-        if (text.contains("That's the right answer")) {
-            if (part == 1) d.correct1 = answer;
-            else d.correct2 = answer;
-            storage.saveDay(year, day, d);
-        }
+        storage.saveState(puzzle, state);
+        return submission;
     }
 
-    private boolean isNum(String s) {
-        try { Integer.parseInt(s); return true; }
-        catch (Exception e) { return false; }
-    }
-
-    private String extractAoCMessage(String html) {
-        if (html == null || html.isBlank()) return "";
-
-        // 1) Try to extract the first <article>...</article> block
-        String article = extractTagBlock(html, "article");
-        String source;
-        if (article != null) {
-            source = article;
-        } else {
-            // 2) Fallback: first <main>..</main> or first <p>..</p>
-            String main = extractTagBlock(html, "main");
-            if (main != null) source = main;
-            else {
-                String p = extractTagBlock(html, "p");
-                source = p != null ? p : html; // last resort: whole document
-            }
+    private AocClient client() {
+        if (client == null) {
+            client = new AocClient(config);
         }
-
-        // 3) Remove script/style blocks from the selected source
-        source = source.replaceAll("(?is)<script.*?</script>", " ");
-        source = source.replaceAll("(?is)<style.*?</style>", " ");
-
-        // 4) Remove all remaining tags
-        source = source.replaceAll("(?i)<[^>]+>", " ");
-
-        // 5) Unescape common named entities and numeric entities
-        source = unescapeHtmlEntities(source);
-
-        // 6) Collapse whitespace
-        return source.replaceAll("\\s+", " ").trim();
-    }
-
-    /* helper: extract first <tag ...> ... </tag> (DOTALL, case-insensitive) */
-    private String extractTagBlock(String html, String tag) {
-        Pattern p = Pattern.compile("(?is)<" + tag + "\\b[^>]*>(.*?)</" + tag + ">");
-        Matcher m = p.matcher(html);
-        if (m.find()) return m.group(1);
-        return null;
-    }
-
-    /* helper: unescape HTML entities (common named + numeric decimal & hex) */
-    private String unescapeHtmlEntities(String s) {
-        if (s == null) return null;
-
-        // commonly named entities
-        s = s.replace("&nbsp;", " ");
-        s = s.replace("&amp;", "&");
-        s = s.replace("&lt;", "<");
-        s = s.replace("&gt;", ">");
-        s = s.replace("&quot;", "\"");
-        s = s.replace("&#39;", "'");
-
-        // numeric decimal: &#1234;
-        Pattern dec = Pattern.compile("&#(\\d+);");
-        Matcher md = dec.matcher(s);
-        StringBuilder sb = new StringBuilder();
-        while (md.find()) {
-            try {
-                int code = Integer.parseInt(md.group(1));
-                md.appendReplacement(sb, Matcher.quoteReplacement(new String(Character.toChars(code))));
-            } catch (Exception e) {
-                md.appendReplacement(sb, "");
-            }
-        }
-        md.appendTail(sb);
-        s = sb.toString();
-
-        // numeric hex: &#x1F4A9; or &#X1F4A9;
-        Pattern hex = Pattern.compile("&#x([0-9a-fA-F]+);");
-        Matcher mh = hex.matcher(s);
-        sb = new StringBuilder();
-        while (mh.find()) {
-            try {
-                int code = Integer.parseInt(mh.group(1), 16);
-                mh.appendReplacement(sb, Matcher.quoteReplacement(new String(Character.toChars(code))));
-            } catch (Exception e) {
-                mh.appendReplacement(sb, "");
-            }
-        }
-        mh.appendTail(sb);
-        return sb.toString();
+        return client;
     }
 }

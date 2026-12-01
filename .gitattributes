@@ -1,0 +1,7 @@
+# Shell scripts must keep LF endings so they run on Unix.
+*.sh text eol=lf
+*.ps1 text eol=crlf
+
+# Java sources are normalized to LF in the repository.
+*.java text eol=lf
+*.md text eol=lf

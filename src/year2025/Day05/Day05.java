@@ -1,54 +1,31 @@
 package year2025.Day05;
 
+import aoc.Day;
+import aoc.Inputs;
 
-import aoc.AocService;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 
+public class Day05 implements Day {
 
-public class Day05 {
-    public static void main(String[] args) throws Exception {
-        String session = Files.readString(Path.of("src/AocSession")).trim();
-
-
-        AocService service = new AocService(session);
-
-
-        int year = 2025;
-        int day  = 5;
-
-
-        String input = service.getOrFetchInput(year, day);
-
-        InputDataResult result = readInputData(input);
-
-        ArrayList<String> freshProducts = result.freshProducts();
-        ArrayList<Long> products = result.products();
-
-        int p1 = Day05Part1.solve(freshProducts, products);
-        System.out.println("Part 1 Answer: " + p1);
-        //service.submit(year, day, 1, String.valueOf(p1));
-
-
-        long p2 = Day05Part2.solve(freshProducts);
-        System.out.println("Part 2 Answer: " + p2);
-        //service.submit(year, day, 2, String.valueOf(p2));
+    @Override
+    public String part1(String input) {
+        InputData data = readInputData(input);
+        return String.valueOf(Day05Part1.solve(data.freshProducts(), data.products()));
     }
 
-    public record InputDataResult(ArrayList<String> freshProducts, ArrayList<Long> products) {}
+    @Override
+    public String part2(String input) {
+        return String.valueOf(Day05Part2.solve(readInputData(input).freshProducts()));
+    }
 
-    public static InputDataResult readInputData(String input) {
+    public record InputData(ArrayList<String> freshProducts, ArrayList<Long> products) {
+    }
+
+    public static InputData readInputData(String input) {
         ArrayList<String> freshProducts = new ArrayList<>();
         ArrayList<Long> products = new ArrayList<>();
 
-        if (input == null || input.isEmpty()) {
-            return new InputDataResult(freshProducts, products);
-        }
-
-        String[] lines = input.split("\n");
-        for (String line : lines) {
+        for (String line : Inputs.lines(input)) {
             if (line.contains("-")) {
                 freshProducts.add(line);
             } else if (!line.isEmpty()) {
@@ -62,6 +39,6 @@ public class Day05 {
             return Long.compare(startA, startB);
         });
 
-        return new InputDataResult(freshProducts, products);
+        return new InputData(freshProducts, products);
     }
 }
