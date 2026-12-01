@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Path $out | Out-Null
 $sources = @(Get-ChildItem (Join-Path $root "src") -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 if ($sources.Count -eq 0) { throw "No Java sources found under src/." }
 
-& $javac -encoding UTF-8 -d $out @sources
+& $javac -encoding UTF-8 --release 21 -d $out @sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Compiled $($sources.Count) source file(s) to $out"

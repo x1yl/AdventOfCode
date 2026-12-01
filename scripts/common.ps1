@@ -33,3 +33,26 @@ function Find-JdkTool {
 
     throw "Could not find '$Name'. Install JDK 21+ or set JAVA_HOME."
 }
+
+# Feature release of the JDK that owns JavaExe, from its release file (21, 25, ...).
+function Get-JdkMajorVersion {
+    param([Parameter(Mandatory = $true)][string]$JavaExe)
+
+    $jdk = Split-Path (Split-Path $JavaExe -Parent) -Parent
+    $release = Join-Path $jdk "release"
+    if (-not (Test-Path $release)) { return $null }
+
+    $match = Select-String -Path $release -Pattern '^JAVA_VERSION="(\d+)' -List
+    if (-not $match) { return $null }
+    return [int]$match.Matches[0].Groups[1].Value
+}
+
+# Class file major version, e.g. 65 for Java 21 (major = release + 44).
+function Get-ClassFileMajorVersion {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path $Path)) { return $null }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 8) { return $null }
+    return ([int]$bytes[6] * 256) + [int]$bytes[7]
+}

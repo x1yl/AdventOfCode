@@ -13,5 +13,5 @@ fi
 
 rm -rf out
 mkdir -p out
-find src -name '*.java' -type f -print0 | xargs -0 javac -encoding UTF-8 -d out
+find src -name '*.java' -type f -print0 | xargs -0 javac -encoding UTF-8 --release 21 -d out
 echo "Compiled $count source file(s) to out"
