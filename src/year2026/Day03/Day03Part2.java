@@ -29,13 +29,13 @@ public class Day03Part2 {
         }
         index = Arrays.copyOf(index, tempInt);
 
-        for (int i = 0; i < index.length; i++) {
-            int r = index[i][0];
-            int c = index[i][1];
+        for (int[] ints : index) {
+            int r = ints[0];
+            int c = ints[1];
 
-            for (int j = 0; j < index.length; j++) {
-                int r2 = index[j][0];
-                int c2 = index[j][1];
+            for (int[] value : index) {
+                int r2 = value[0];
+                int c2 = value[1];
 
                 int rDistance = r2 - r;
                 int cDistance = c2 - c;
