@@ -144,6 +144,48 @@ public final class Runner {
 
     private static String describe(Exception e) {
         String message = e.getMessage();
-        return e.getClass().getSimpleName() + (message == null || message.isBlank() ? "" : ": " + message);
+        String base = e.getClass().getSimpleName() + (message == null || message.isBlank() ? "" : ": " + message);
+        StackTraceElement loc = location(e);
+        if (loc == null) {
+            return base;
+        }
+        String where = loc.getClassName() + "." + loc.getMethodName();
+        if (loc.getFileName() != null && loc.getLineNumber() > 0) {
+            where += "(" + loc.getFileName() + ":" + loc.getLineNumber() + ")";
+        } else if (loc.getFileName() != null) {
+            where += "(" + loc.getFileName() + ")";
+        }
+        return base + " at " + where;
+    }
+
+    private static StackTraceElement location(Throwable e) {
+        StackTraceElement[] trace = e.getStackTrace();
+        if (trace == null || trace.length == 0) {
+            return null;
+        }
+        StackTraceElement firstNonJava = null;
+        for (StackTraceElement el : trace) {
+            String cls = el.getClassName();
+            if (cls.startsWith("year")) {
+                return el;
+            }
+            if (firstNonJava == null
+                    && !cls.startsWith("java.")
+                    && !cls.startsWith("javax.")
+                    && !cls.startsWith("jdk.")
+                    && !cls.startsWith("sun.")
+                    && !cls.startsWith("aoc.")) {
+                firstNonJava = el;
+            }
+        }
+        if (firstNonJava != null) {
+            return firstNonJava;
+        }
+        for (StackTraceElement el : trace) {
+            if (!el.getClassName().startsWith("aoc.")) {
+                return el;
+            }
+        }
+        return trace[0];
     }
 }
